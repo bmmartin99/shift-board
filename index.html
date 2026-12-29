@@ -28,11 +28,25 @@ textarea{width:100%}
 .box h3{margin:0 0 4px;font-size:14px}
 .z{font-weight:700;text-decoration:underline;margin-top:6px;display:inline-block;padding:0 4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{@page{size:landscape;margin:8mm}body{background:#fff;padding:0;font-size:12px}.no{display:none}#board{border:0;padding:0}}
+@media screen{
+[data-look=retro] body{background:#008080 repeating-conic-gradient(#008080 0 25%,#007272 0 50%) 0 0/4px 4px;font-family:"MS Sans Serif",Tahoma,Verdana,sans-serif}
+[data-look=stars] body{background:#000022;background-image:radial-gradient(#fff 1px,transparent 1.5px),radial-gradient(#ff8 1px,transparent 1.5px),radial-gradient(#8ff 1.5px,transparent 2px);background-size:70px 70px,110px 110px,170px 170px;background-position:0 0,35px 50px,90px 20px;font-family:Verdana,sans-serif}
+[data-look=retro] .no,[data-look=stars] .no{background:#c0c0c0;border:3px outset #fff;padding:8px;margin-bottom:10px;--mute:#222}
+[data-look=retro] h1,[data-look=stars] h1{font-family:"Comic Sans MS","Comic Neue",cursive;color:#fff;background:linear-gradient(90deg,#000080,#1084d0);padding:6px 10px}
+[data-look=stars] h1{background:linear-gradient(90deg,#c0007a,#4b00a8,#006bb5);text-shadow:2px 2px #000}
+[data-look=retro] h2,[data-look=stars] h2{font-family:"Comic Sans MS","Comic Neue",cursive;color:#000080}
+[data-look=retro] button,[data-look=stars] button{background:#c0c0c0;color:#000;border:3px outset #fff;border-radius:0}
+[data-look=retro] button:active,[data-look=stars] button:active{border-style:inset}
+[data-look=retro] button.main,[data-look=stars] button.main{background:#000080;color:#fff}
+[data-look=retro] input,[data-look=retro] textarea,[data-look=stars] input,[data-look=stars] textarea{border-radius:0;border:2px inset #ddd}
+[data-look=retro] #grid input,[data-look=stars] #grid input{border:0}
+}
 </style>
 </head>
 <body>
 <div class="no">
 <h1>Shift board builder</h1>
+<p>Theme: <button data-look="retro">90s desktop</button><button data-look="stars">90s starry night</button><button data-look="plain">Plain</button></p>
 <p>Type initials in the grid, just like the paper sheet. The board at the bottom updates as you type.</p>
 <p>Start a new board box at any row by ticking "New box".</p>
 <p><button id="prev">&#8249; Day before</button><label>Date <input id="date" type="date"></label> <button id="next">Day after &#8250;</button></p>
@@ -166,6 +180,10 @@ $("keep").onclick=()=>{
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["<!DOCTYPE html>\n"+document.documentElement.outerHTML.replace(/(<div id="days">)[\s\S]*?(<\/div>)/,"$1$2").replace(/(<select id="from">)[\s\S]*?(<\/select>)/,"$1$2")],{type:"text/html"}));
  a.download="shift-board-"+(S.date.replace(/[^0-9a-z]+/gi,"-")||"filled")+".html";a.click();$("data").textContent="";say("Saved to your downloads. Send that file.")};
 $("print").onclick=()=>{if(window.self!==window.top)$("msg").textContent="Printing is blocked in this preview. Use the downloaded file, or Copy board and paste into a document.";else window.print()};
+const look=v=>document.documentElement.dataset.look=v;
+let saved="retro";try{saved=localStorage.getItem("shiftlook")||saved}catch(e){}
+look(saved);
+document.querySelectorAll("button[data-look]").forEach(b=>b.onclick=()=>{look(b.dataset.look);try{localStorage.setItem("shiftlook",b.dataset.look)}catch(e){}});
 draw();if(sent)$("daybar").hidden=true;else list();
 </script>
 </body>
