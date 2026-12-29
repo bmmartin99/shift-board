@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift board builder</title>
+<meta name="claude:search" content="A form for typing a shift schedule by time slot and station. It builds a color-zone whiteboard that can be copied or printed.">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#17191d;--line:#b9bec7;--mute:#5d646f}
+body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:14px/1.35 system-ui,Segoe UI,Arial,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 6px}p{margin:4px 0;color:var(--mute)}
+input,textarea{font:inherit;border:1px solid var(--line);border-radius:4px;padding:5px;background:#fff;color:var(--ink);box-sizing:border-box}
+button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin:0 6px 6px 0}
+button.main{background:#17191d;color:#fff}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse}th,td{border:1px solid var(--line);padding:2px;text-align:left}
+th{font-size:12px;padding:4px}
+#grid input[data-c]{width:62px;text-transform:uppercase;border:0;text-align:center}
+#grid input.t{width:62px;border:0;font-weight:600}
+.g{background:#d5efd8}.b{background:#d8e6fb}.y{background:#fdf1b8}.p{background:#eadcf6}.r{background:#fbdcda}.n{background:#e6e8ec}
+#roster,#tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px}
+#roster label,#tasks label{display:flex;gap:6px;align-items:center}#roster b{width:34px}#tasks span{width:130px;font-size:12px}
+#roster input,#tasks input{flex:1;min-width:0}
+textarea{width:100%}
+#board{background:#fff;color:#000;border:1px solid var(--line);padding:10px}
+.boxes{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.box{border:1.5px solid #333;padding:8px 10px;flex:1 1 190px}
+.box h3{margin:0 0 4px;font-size:14px}
+.z{font-weight:700;text-decoration:underline;margin-top:6px;display:inline-block;padding:0 4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{@page{size:landscape;margin:8mm}body{background:#fff;padding:0;font-size:12px}.no{display:none}#board{border:0;padding:0}}
+</style>
+</head>
+<body>
+<div class="no">
+<h1>Shift board builder</h1>
+<p>Type initials in the grid, just like the paper sheet. The board at the bottom updates as you type.</p>
+<p>Start a new board box at any row by ticking "New box".</p>
+<p><button id="prev">&#8249; Day before</button><label>Date <input id="date" type="date"></label> <button id="next">Day after &#8250;</button></p>
+<div id="daybar"><p><b>Saved days</b> (tap one to open it)</p><div id="days"></div>
+<p><label>Copy a saved day onto this one <select id="from"></select></label></p>
+<button id="backup">Back up all days</button><label>Restore a backup <input type="file" id="restore" accept=".json"></label></div>
+<button id="clear">Clear this day</button>
+<h2>1. Schedule</h2>
+<div class="scroll"><table id="grid"></table></div>
+<h2>2. Names (type once)</h2>
+<p>Initials show up here. Add a first name, or leave blank to print initials.</p>
+<div id="roster"></div>
+<h2>3. Tasks: who's doing them</h2>
+<div id="tasks"></div>
+<h2>4. Reminders (one per line)</h2>
+<textarea id="notes" rows="4"></textarea>
+<h2>5. Your board</h2>
+<button class="main" id="copy">Copy board</button><button id="print">Print</button><button id="keep">Save a copy to send</button>
+<p id="msg"></p>
+</div>
+<div id="board"></div>
+<script type="application/json" id="data"></script>
+<script>
+const COLS=[["Window 1","g","green","window 1"],["Window 2","g","green","window 2"],["Window 3","g","green","window 3"],["Drive Thru","g","green","drive thru"],["Fill 1","b","blue","fill 1"],["Fill 2","b","blue","fill 2"],["Fill 3","b","blue","fill 3"],["Yellow","y","yellow/in-win",""],["Purple","p","purple",""],["Red","r","red",""],["CPW Lead","n","CPW lead",""],["Lunch","n","lunch / break",""]];
+const TASKS=[["Exception count","1st thing in AM","Opening tech/RPH"],["WCB/CMD","before 12"],["PCP","before 12"],["OOS/PFL","after lunch"],["TPR","all day"],["Deletes","after 5"],["MQ","1st thing in AM"],["MSC","1st thing in AM"],["DUR","all day","RPH"],["Immunizer","all day","RPH/Certified techs"],["Delete list calls","before 12"],["IC3 calls, F1 >",""],["IC3 calls, Fill >",""],["Phlometer F1",""],["Phlometer F4",""],["Phlometer Fill",""],["Phlometer Rev",""]];
+const TIMES=["8-9","9-10","10-11","11-12","12-1:30","2-3","3-4","4-5","5-6","6-7","7-8","8-9","9-10"];
+const KEY="shiftboard2",$=i=>document.getElementById(i);
+const blank=()=>({date:"",rows:TIMES.map((t,i)=>({t,n:i==0||i==4||i==7,c:Array(12).fill("")})),names:{},tasks:TASKS.map(t=>t[2]||""),notes:""});
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const nice=v=>/^\d{4}-\d\d-\d\d$/.test(v)?new Date(v+"T12:00").toLocaleDateString("en-US",{weekday:"short",month:"numeric",day:"numeric"}):v;
+const STORE="shiftboard3",today=iso(new Date());
+let ALL={names:{},days:{}},sent=false,S;
+const pick=d=>({rows:d.rows,tasks:d.tasks,notes:d.notes});
+const used=d=>d.notes.trim()||d.rows.some(r=>r.c.some(v=>v.trim()))||d.tasks.some((v,i)=>v!==(TASKS[i][2]||""));
+function open_(date){S={...blank(),...JSON.parse(JSON.stringify(ALL.days[date]||{})),date,names:ALL.names}}
+try{const s=JSON.parse($("data").textContent);if(s.rows){S=s;sent=true}}catch(e){}
+if(!sent){
+ try{const a=JSON.parse(localStorage.getItem(STORE));if(a&&a.days)ALL=a;else{
+  const o=JSON.parse(localStorage.getItem(KEY));if(o&&o.rows){ALL.names=o.names||{};if(used(o))ALL.days[today]=pick(o)}}}catch(e){}
+ open_(today);
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const people=v=>v.toUpperCase().split(/[\/,&]+/).map(x=>x.trim()).filter(Boolean);
+function draw(){
+ $("date").value=S.date;$("notes").value=S.notes;
+ $("grid").innerHTML="<tr><th>Time</th><th>New box</th>"+COLS.map(c=>`<th class="${c[1]}">${c[0]}</th>`).join("")+"</tr>"+S.rows.map((r,i)=>`<tr><td><input class="t" data-t="${i}" value="${esc(r.t)}" aria-label="time"></td><td><input type="checkbox" data-n="${i}" ${r.n?"checked":""} aria-label="new box at ${esc(r.t)}"></td>`+r.c.map((v,j)=>`<td><input data-r="${i}" data-c="${j}" value="${esc(v)}" aria-label="${COLS[j][0]} ${esc(r.t)}"></td>`).join("")+"</tr>").join("");
+ $("tasks").innerHTML=TASKS.map((t,i)=>`<label><span>${esc(t[0])}<br>${t[1]}</span><input data-k="${i}" value="${esc(S.tasks[i])}"></label>`).join("");
+ roster();board();
+}
+function roster(){
+ const all=[...new Set(S.rows.flatMap(r=>r.c.flatMap(people)))].sort();
+ $("roster").innerHTML=all.map(p=>`<label><b>${esc(p)}</b><input data-p="${esc(p)}" value="${esc(S.names[p]||"")}" placeholder="name"></label>`).join("");
+}
+const start=t=>t.split("-")[0].trim(),end=t=>(t.split("-")[1]||t).trim();
+function board(){
+ const blocks=[];S.rows.forEach((r,i)=>{if(!blocks.length||r.n)blocks.push([]);blocks[blocks.length-1].push(i)});
+ const boxes=blocks.map(ids=>{
+  const who={};
+  ids.forEach((i,k)=>S.rows[i].c.forEach((v,j)=>people(v).forEach(p=>(who[p]=who[p]||[]).push({k,j}))));
+  if(!Object.keys(who).length)return "";
+  const zones={};
+  for(const p in who){
+   const segs=[];
+   who[p].sort((a,b)=>a.j-b.j||a.k-b.k).forEach(x=>{const l=segs[segs.length-1];l&&l.j==x.j&&l.b==x.k-1?l.b=x.k:segs.push({j:x.j,a:x.k,b:x.k})});
+   segs.sort((a,b)=>a.a-b.a);
+   const count={};who[p].forEach(x=>count[COLS[x.j][2]]=(count[COLS[x.j][2]]||0)+1);
+   const main=Object.keys(count).sort((a,b)=>count[b]-count[a])[0];
+   const note=segs.map(s=>{const c=COLS[s.j],full=s.a==0&&s.b==ids.length-1;
+    const what=[c[2]==main?"":c[2],c[3]].filter(Boolean).join(" ");
+    const when=full?"":start(S.rows[ids[s.a]].t)+"-"+end(S.rows[ids[s.b]].t);
+    return [what,when].filter(Boolean).join(" ")}).filter(Boolean).join(", ");
+   (zones[main]=zones[main]||[]).push(esc(S.names[p]||p)+(note?` (${esc(note)})`:""));
+  }
+  const order=[...new Set(COLS.map(c=>c[2]))];
+  return `<div class="box"><h3>${esc(start(S.rows[ids[0]].t))} to ${esc(end(S.rows[ids[ids.length-1]].t))}</h3>`+order.filter(z=>zones[z]).map(z=>`<span class="z ${COLS.find(c=>c[2]==z)[1]}">${z}</span><br>${zones[z].join("<br>")}<br>`).join("")+"</div>";
+ }).join("");
+ const nm=v=>v.split("/").map(x=>S.names[x.trim().toUpperCase()]||x.trim()).join(" / ");
+ const tasks=TASKS.map((t,i)=>S.tasks[i].trim()?`<b>${esc(t[0])}</b>${t[1]?" ("+t[1]+")":""}: ${esc(nm(S.tasks[i]))}`:"").filter(Boolean).join("<br>");
+ const notes=esc(S.notes.trim()).replace(/\n/g,"<br>");
+ $("board").innerHTML=`<h3 style="margin:0 0 8px">${esc(nice(S.date))}</h3><div class="boxes">${boxes}${tasks?`<div class="box"><h3>Priorities</h3>${tasks}</div>`:""}${notes?`<div class="box"><h3>Reminders</h3>${notes}</div>`:""}</div>`;
+}
+function store(){try{localStorage.setItem(STORE,JSON.stringify(ALL))}catch(e){$("msg").textContent="This browser is not saving. Use Back up all days."}}
+function save(){if(sent)return;if(used(S))ALL.days[S.date]=pick(JSON.parse(JSON.stringify(S)));else delete ALL.days[S.date];store();list()}
+function list(){
+ const k=Object.keys(ALL.days).sort();
+ $("days").innerHTML=k.map(d=>`<button data-day="${esc(d)}" class="${d==S.date?"main":""}">${esc(nice(d))}</button>`).join("")||"<p>None yet. Pick a date and start typing.</p>";
+ $("from").innerHTML='<option value="">Choose...</option>'+k.filter(d=>d!=S.date).map(d=>`<option value="${esc(d)}">${esc(nice(d))}</option>`).join("");
+}
+function go(date){if(!date)return;if(sent){S.date=date;draw();return}open_(date);$("msg").textContent="";draw();list()}
+const step=n=>{const d=new Date((S.date||today)+"T12:00");d.setDate(d.getDate()+n);go(iso(isNaN(d)?new Date():d))};
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+$("date").onchange=e=>go(e.target.value);
+$("days").onclick=e=>go(e.target.dataset.day);
+$("from").onchange=e=>{const d=ALL.days[e.target.value];if(!d)return;
+ if(used(S)){e.target.value="";alert_("This day already has entries. Clear it first.");return}
+ S={...S,...JSON.parse(JSON.stringify(d))};save();draw()};
+const alert_=m=>{$("msg").textContent=m;$("msg").scrollIntoView({block:"center"})};
+$("backup").onclick=()=>{
+ if(window.self!==window.top){alert_("Backup is blocked in this preview. Use the downloaded or hosted file.");return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(ALL)],{type:"application/json"}));a.download="shift-boards-backup-"+today+".json";a.click()};
+$("restore").onchange=async e=>{try{const a=JSON.parse(await e.target.files[0].text());
+ for(const d in a.days){const x=a.days[d];if(!/^\d{4}-\d\d-\d\d$/.test(d)||!Array.isArray(x.rows)||!Array.isArray(x.tasks))throw 0}
+ Object.assign(ALL.days,a.days);Object.assign(ALL.names,a.names);store();go(S.date);alert_("Backup restored.")}catch(x){alert_("That file isn't a shift board backup.")}e.target.value=""};
+document.addEventListener("input",e=>{const t=e.target,d=t.dataset;
+ if(["date","from","restore"].includes(t.id))return;if(t.id=="notes")S.notes=t.value;
+ else if(d.c)S.rows[d.r].c[d.c]=t.value;else if(d.t)S.rows[d.t].t=t.value;else if(d.n)S.rows[d.n].n=t.checked;
+ else if(d.k)S.tasks[d.k]=t.value;else if(d.p)S.names[d.p]=t.value;
+ if(d.c)roster();save();board()});
+let armed=0;
+$("clear").onclick=()=>{if(!armed){armed=1;$("clear").textContent="Tap again to clear";setTimeout(()=>{armed=0;$("clear").textContent="Clear this day"},3000);return}armed=0;$("clear").textContent="Clear this day";S={...blank(),date:S.date,names:S.names};save();draw()};
+const say=m=>$("msg").textContent=m;
+function forPaste(){
+ const boxes=[...$("board").querySelectorAll(".box")];
+ const bg={g:"#d5efd8",b:"#d8e6fb",y:"#fdf1b8",p:"#eadcf6",r:"#fbdcda",n:"#e6e8ec"};
+ let rows="";
+ for(let i=0;i<boxes.length;i+=3)rows+="<tr>"+boxes.slice(i,i+3).map(x=>{const c=x.cloneNode(true);c.querySelectorAll(".z").forEach(z=>z.setAttribute("style","font-weight:bold;text-decoration:underline;background:"+bg[z.classList[1]]));return `<td style="border:1px solid #333;padding:8px;vertical-align:top">${c.innerHTML}</td>`}).join("")+"</tr>";
+ return `<p><b>${esc(nice(S.date))}</b></p><table style="border-collapse:collapse;font-family:Arial;font-size:11pt">${rows}</table>`;
+}
+$("copy").onclick=()=>{
+ if(!$("board").querySelector(".box")){say("The board is empty. Type some initials first.");return}
+ const html=forPaste(),text=$("board").innerText;
+ const put=e=>{e.clipboardData.setData("text/html",html);e.clipboardData.setData("text/plain",text);e.preventDefault()};
+ const sel=getSelection(),range=document.createRange();range.selectNodeContents($("board"));sel.removeAllRanges();sel.addRange(range);
+ document.addEventListener("copy",put);let ok=false;try{ok=document.execCommand("copy")}catch(e){}document.removeEventListener("copy",put);
+ if(ok){sel.removeAllRanges();say("Copied. Now paste it into a document or message.");return}
+ const fail=()=>say("Copy was blocked. The board is highlighted: press and hold it, then choose Copy.");
+ try{navigator.clipboard.writeText(text).then(()=>say("Copied as plain text."),fail)}catch(e){fail()}};
+$("keep").onclick=()=>{
+ if(window.self!==window.top){say("Saving is blocked in this preview. Use the downloaded file.");return}
+ $("data").textContent=JSON.stringify({...S,names:Object.fromEntries(Object.entries(S.names).filter(([p])=>S.rows.some(r=>r.c.some(v=>people(v).includes(p)))||S.tasks.some(v=>people(v).includes(p))))}).replace(/</g,"\\u003c");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["<!DOCTYPE html>\n"+document.documentElement.outerHTML.replace(/(<div id="days">)[\s\S]*?(<\/div>)/,"$1$2").replace(/(<select id="from">)[\s\S]*?(<\/select>)/,"$1$2")],{type:"text/html"}));
+ a.download="shift-board-"+(S.date.replace(/[^0-9a-z]+/gi,"-")||"filled")+".html";a.click();$("data").textContent="";say("Saved to your downloads. Send that file.")};
+$("print").onclick=()=>{if(window.self!==window.top)$("msg").textContent="Printing is blocked in this preview. Use the downloaded file, or Copy board and paste into a document.";else window.print()};
+draw();if(sent)$("daybar").hidden=true;else list();
+</script>
+</body>
+</html>
