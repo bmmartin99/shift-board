@@ -29,6 +29,10 @@ textarea{width:100%}
 .z{font-weight:700;text-decoration:underline;margin-top:6px;display:inline-block;padding:0 4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{@page{size:landscape;margin:8mm}body{background:#fff;padding:0;font-size:12px}.no{display:none}#board{border:0;padding:0}}
 @media screen{
+html[data-look=dark]{color-scheme:dark;--bg:#121316;--card:#1d1f24;--ink:#e8e9ec;--line:#444a55;--mute:#a7adb8}
+html[data-look=dark] input,[data-look=dark] textarea,[data-look=dark] select{background:#1d1f24;color:#e8e9ec}
+html[data-look=dark] button.main{background:#e8e9ec;color:#121316}
+html[data-look=dark] th.g{background:#1f3d26}html[data-look=dark] th.b{background:#1d3155}html[data-look=dark] th.y{background:#4a4010}html[data-look=dark] th.p{background:#38244a}html[data-look=dark] th.r{background:#4a2220}html[data-look=dark] th.n{background:#30333a}
 [data-look=retro] body{background:#008080 repeating-conic-gradient(#008080 0 25%,#007272 0 50%) 0 0/4px 4px;font-family:"MS Sans Serif",Tahoma,Verdana,sans-serif}
 [data-look=stars] body{background:#000022;background-image:radial-gradient(#fff 1px,transparent 1.5px),radial-gradient(#ff8 1px,transparent 1.5px),radial-gradient(#8ff 1.5px,transparent 2px);background-size:70px 70px,110px 110px,170px 170px;background-position:0 0,35px 50px,90px 20px;font-family:Verdana,sans-serif}
 [data-look=retro] .no,[data-look=stars] .no{background:#c0c0c0;border:3px outset #fff;padding:8px;margin-bottom:10px;--mute:#222}
@@ -46,7 +50,7 @@ textarea{width:100%}
 <body>
 <div class="no">
 <h1>Shift board builder</h1>
-<p>Theme: <button data-look="retro">90s desktop</button><button data-look="stars">90s starry night</button><button data-look="plain">Plain</button></p>
+<p>Theme: <button data-look="plain">Plain</button><button data-look="dark">Dark</button><button data-look="retro">90s desktop</button><button data-look="stars">90s starry night</button></p>
 <p>Type initials in the grid, just like the paper sheet. The board at the bottom updates as you type.</p>
 <p>Start a new board box at any row by ticking "New box".</p>
 <p><button id="prev">&#8249; Day before</button><label>Date <input id="date" type="date"></label> <button id="next">Day after &#8250;</button></p>
@@ -71,6 +75,7 @@ textarea{width:100%}
 <script type="application/json" id="data"></script>
 <script>
 const COLS=[["Window 1","g","green","window 1"],["Window 2","g","green","window 2"],["Window 3","g","green","window 3"],["Drive Thru","g","green","drive thru"],["Fill 1","b","blue","fill 1"],["Fill 2","b","blue","fill 2"],["Fill 3","b","blue","fill 3"],["Yellow","y","yellow/in-win",""],["Purple","p","purple",""],["Red","r","red",""],["CPW Lead","n","CPW lead",""],["Lunch","n","lunch / break",""]];
+const GONE=[8,11]; // Purple and Lunch: hidden, slots kept so saved days still line up
 const TASKS=[["Exception count","1st thing in AM","Opening tech/RPH"],["WCB/CMD","before 12"],["PCP","before 12"],["OOS/PFL","after lunch"],["TPR","all day"],["Deletes","after 5"],["MQ","1st thing in AM"],["MSC","1st thing in AM"],["DUR","all day","RPH"],["Immunizer","all day","RPH/Certified techs"],["Delete list calls","before 12"],["IC3 calls, F1 >",""],["IC3 calls, Fill >",""],["Phlometer F1",""],["Phlometer F4",""],["Phlometer Fill",""],["Phlometer Rev",""]];
 const TIMES=["8-9","9-10","10-11","11-12","12-1:30","2-3","3-4","4-5","5-6","6-7","7-8","8-9","9-10"];
 const KEY="shiftboard2",$=i=>document.getElementById(i);
@@ -92,12 +97,12 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 const people=v=>v.toUpperCase().split(/[\/,&]+/).map(x=>x.trim()).filter(Boolean);
 function draw(){
  $("date").value=S.date;$("notes").value=S.notes;
- $("grid").innerHTML="<tr><th>Time</th><th>New box</th>"+COLS.map(c=>`<th class="${c[1]}">${c[0]}</th>`).join("")+"</tr>"+S.rows.map((r,i)=>`<tr><td><input class="t" data-t="${i}" value="${esc(r.t)}" aria-label="time"></td><td><input type="checkbox" data-n="${i}" ${r.n?"checked":""} aria-label="new box at ${esc(r.t)}"></td>`+r.c.map((v,j)=>`<td><input data-r="${i}" data-c="${j}" value="${esc(v)}" aria-label="${COLS[j][0]} ${esc(r.t)}"></td>`).join("")+"</tr>").join("");
+ $("grid").innerHTML="<tr><th>Time</th><th>New box</th>"+COLS.filter((c,j)=>!GONE.includes(j)).map(c=>`<th class="${c[1]}">${c[0]}</th>`).join("")+"</tr>"+S.rows.map((r,i)=>`<tr><td><input class="t" data-t="${i}" value="${esc(r.t)}" aria-label="time"></td><td><input type="checkbox" data-n="${i}" ${r.n?"checked":""} aria-label="new box at ${esc(r.t)}"></td>`+r.c.map((v,j)=>GONE.includes(j)?"":`<td><input data-r="${i}" data-c="${j}" value="${esc(v)}" aria-label="${COLS[j][0]} ${esc(r.t)}"></td>`).join("")+"</tr>").join("");
  $("tasks").innerHTML=TASKS.map((t,i)=>`<label><span>${esc(t[0])}<br>${t[1]}</span><input data-k="${i}" value="${esc(S.tasks[i])}"></label>`).join("");
  roster();board();
 }
 function roster(){
- const all=[...new Set(S.rows.flatMap(r=>r.c.flatMap(people)))].sort();
+ const all=[...new Set(S.rows.flatMap(r=>r.c.filter((v,j)=>!GONE.includes(j)).flatMap(people)))].sort();
  $("roster").innerHTML=all.map(p=>`<label><b>${esc(p)}</b><input data-p="${esc(p)}" value="${esc(S.names[p]||"")}" placeholder="name"></label>`).join("");
 }
 const start=t=>t.split("-")[0].trim(),end=t=>(t.split("-")[1]||t).trim();
@@ -105,7 +110,7 @@ function board(){
  const blocks=[];S.rows.forEach((r,i)=>{if(!blocks.length||r.n)blocks.push([]);blocks[blocks.length-1].push(i)});
  const boxes=blocks.map(ids=>{
   const who={};
-  ids.forEach((i,k)=>S.rows[i].c.forEach((v,j)=>people(v).forEach(p=>(who[p]=who[p]||[]).push({k,j}))));
+  ids.forEach((i,k)=>S.rows[i].c.forEach((v,j)=>GONE.includes(j)||people(v).forEach(p=>(who[p]=who[p]||[]).push({k,j}))));
   if(!Object.keys(who).length)return "";
   const zones={};
   for(const p in who){
@@ -181,7 +186,7 @@ $("keep").onclick=()=>{
  a.download="shift-board-"+(S.date.replace(/[^0-9a-z]+/gi,"-")||"filled")+".html";a.click();$("data").textContent="";say("Saved to your downloads. Send that file.")};
 $("print").onclick=()=>{if(window.self!==window.top)$("msg").textContent="Printing is blocked in this preview. Use the downloaded file, or Copy board and paste into a document.";else window.print()};
 const look=v=>document.documentElement.dataset.look=v;
-let saved="retro";try{saved=localStorage.getItem("shiftlook")||saved}catch(e){}
+let saved="plain";try{saved=localStorage.getItem("shiftlook")||saved}catch(e){}
 look(saved);
 document.querySelectorAll("button[data-look]").forEach(b=>b.onclick=()=>{look(b.dataset.look);try{localStorage.setItem("shiftlook",b.dataset.look)}catch(e){}});
 draw();if(sent)$("daybar").hidden=true;else list();
